@@ -13,8 +13,8 @@ function Board() {
 
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState("");
-
     const [showForm, setShowForm] = useState(false);
+    const [editingTaskId, setEditingTaskId] = useState(null);
 
     const [formData, setFormData] = useState({
         Title: "",
@@ -22,91 +22,81 @@ function Board() {
         Priority: "Medium"
     });
 
-    // Common API configuration
     const getConfig = () => ({
         headers: {
             Authorization: `Bearer ${localStorage.getItem("token")}`
         }
     });
 
-    // Fetch Board Details
+    const loadBoardData = async () => {
+        const response = await api.get(
+            `/boards/details/${boardId}`,
+            getConfig()
+        );
+
+        if (response.data.status !== 1) {
+            throw new Error(response.data.message || "Unable to load board");
+        }
+
+        const result = response.data.data || {};
+        const boardData = result.board || result.Board || result;
+
+        const columnData =
+            result.columns ||
+            result.Columns ||
+            boardData.columns ||
+            boardData.Columns ||
+            [];
+
+        let taskData = result.tasks || result.Tasks || [];
+
+        if (taskData.length === 0) {
+            taskData = columnData.flatMap((column) =>
+                (column.tasks || column.Tasks || []).map((task) => ({
+                    ...task,
+                    ColumnId: task.ColumnId || column._id
+                }))
+            );
+        }
+
+        setBoard(boardData);
+        setColumns(columnData);
+        setTasks(taskData);
+    };
+
     useEffect(() => {
         const fetchBoard = async () => {
-            const token = localStorage.getItem("token");
-
-            if (!token) {
+            if (!localStorage.getItem("token")) {
                 navigate("/login");
                 return;
             }
 
             try {
-                const response = await api.get(
-                    `/boards/details/${boardId}`,
-                    {
-                        headers: {
-                            Authorization: `Bearer ${token}`
-                        }
-                    }
-                );
-
-                if (response.data.status !== 1) {
-                    setMessage(
-                        response.data.message || "Unable to load board"
-                    );
-                    return;
-                }
-
-                const result = response.data.data || {};
-
-                const boardData =
-                    result.board ||
-                    result.Board ||
-                    result;
-
-                const columnData =
-                    result.columns ||
-                    result.Columns ||
-                    boardData.columns ||
-                    boardData.Columns ||
-                    [];
-
-                let taskData =
-                    result.tasks ||
-                    result.Tasks ||
-                    [];
-
-                // Read tasks grouped inside columns if necessary
-                if (taskData.length === 0) {
-                    taskData = columnData.flatMap((column) =>
-                        (column.tasks || column.Tasks || []).map((task) => ({
-                            ...task,
-                            ColumnId: task.ColumnId || column._id
-                        }))
-                    );
-                }
-
-                setBoard(boardData);
-                setColumns(columnData);
-                setTasks(taskData);
-
+                await loadBoardData();
             } catch (error) {
                 console.error("Board Error:", error);
-
                 setMessage(
                     error.response?.data?.message ||
+                    error.message ||
                     "Unable to load board"
                 );
-
             } finally {
                 setLoading(false);
             }
         };
 
         fetchBoard();
-
     }, [boardId, navigate]);
 
-    // Form Input Change
+    const refreshBoard = async () => {
+        try {
+            await loadBoardData();
+        } catch (error) {
+            console.error("Refresh Error:", error);
+            setMessage("Unable to refresh board");
+        }
+    };
+
     const handleChange = (e) => {
         setFormData({
             ...formData,
@@ -114,11 +104,21 @@ function Board() {
         });
     };
 
-    // Create New Task
+    const resetForm = () => {
+        setFormData({
+            Title: "",
+            Description: "",
+            Priority: "Medium"
+        });
+        setEditingTaskId(null);
+        setShowForm(false);
+    };
+
+    // CREATE TASK
     const handleCreateTask = async (e) => {
         e.preventDefault();
 
-        if (columns.length === 0) {
+        if (!columns.length) {
             setMessage("No columns available in this board.");
             return;
         }
@@ -135,88 +135,92 @@ function Board() {
             );
 
             if (response.data.status === 1) {
-                setFormData({
-                    Title: "",
-                    Description: "",
-                    Priority: "Medium"
-                });
-
-                setShowForm(false);
+                resetForm();
                 await refreshBoard();
-
                 setMessage("Task created successfully!");
-
             } else {
-                setMessage(
-                    response.data.message || "Task creation failed"
-                );
+                setMessage(response.data.message || "Task creation failed");
             }
-
         } catch (error) {
-            console.error("Create Task Error:", error);
-
             setMessage(
-                error.response?.data?.message ||
-                "Unable to create task"
+                error.response?.data?.message || "Unable to create task"
             );
         }
     };
 
-    // Refresh Board Data
-    const refreshBoard = async () => {
+    // OPEN EDIT FORM
+    const handleEditClick = (task) => {
+        setEditingTaskId(task._id);
+
+        setFormData({
+            Title: task.Title || task.title || "",
+            Description: task.Description || task.description || "",
+            Priority: task.Priority || task.priority || "Medium"
+        });
+
+        setShowForm(true);
+        setMessage("");
+        window.scrollTo({ top: 0, behavior: "smooth" });
+    };
+
+    // UPDATE TASK
+    const handleUpdateTask = async (e) => {
+        e.preventDefault();
+
         try {
-            const response = await api.get(
-                `/boards/details/${boardId}`,
+            const response = await api.put(
+                `/tasks/update/${editingTaskId}`,
+                formData,
                 getConfig()
             );
 
             if (response.data.status === 1) {
-                const result = response.data.data || {};
-
-                const boardData =
-                    result.board ||
-                    result.Board ||
-                    result;
-
-                const columnData =
-                    result.columns ||
-                    result.Columns ||
-                    boardData.columns ||
-                    boardData.Columns ||
-                    [];
-
-                let taskData =
-                    result.tasks ||
-                    result.Tasks ||
-                    [];
-
-                if (taskData.length === 0) {
-                    taskData = columnData.flatMap((column) =>
-                        (column.tasks || column.Tasks || []).map((task) => ({
-                            ...task,
-                            ColumnId: task.ColumnId || column._id
-                        }))
-                    );
-                }
-
-                setBoard(boardData);
-                setColumns(columnData);
-                setTasks(taskData);
+                resetForm();
+                await refreshBoard();
+                setMessage("Task updated successfully!");
+            } else {
+                setMessage(response.data.message || "Task update failed");
             }
-
         } catch (error) {
-            console.error("Refresh Board Error:", error);
+            setMessage(
+                error.response?.data?.message || "Unable to update task"
+            );
         }
     };
 
-    // Move Task
+    // DELETE TASK
+    const handleDeleteTask = async (taskId) => {
+        const confirmed = window.confirm(
+            "Are you sure you want to delete this task?"
+        );
+
+        if (!confirmed) return;
+
+        try {
+            const response = await api.delete(
+                `/tasks/delete/${taskId}`,
+                getConfig()
+            );
+
+            if (response.data.status === 1) {
+                await refreshBoard();
+                setMessage("Task deleted successfully!");
+            } else {
+                setMessage(response.data.message || "Task deletion failed");
+            }
+        } catch (error) {
+            setMessage(
+                error.response?.data?.message || "Unable to delete task"
+            );
+        }
+    };
+
+    // MOVE TASK
     const handleMoveTask = async (taskId, columnId) => {
         try {
             const response = await api.put(
                 `/tasks/move/${taskId}`,
-                {
-                    ColumnId: columnId
-                },
+                { ColumnId: columnId },
                 getConfig()
             );
 
@@ -224,40 +228,25 @@ function Board() {
                 await refreshBoard();
                 setMessage("Task moved successfully!");
             } else {
-                setMessage(
-                    response.data.message || "Unable to move task"
-                );
+                setMessage(response.data.message || "Unable to move task");
             }
-
         } catch (error) {
-            console.error("Move Task Error:", error);
-
             setMessage(
-                error.response?.data?.message ||
-                "Unable to move task"
+                error.response?.data?.message || "Unable to move task"
             );
         }
     };
 
-    
-
-    // Loading Screen
     if (loading) {
-        return (
-            <div className="dashboard-loading">
-                Loading Board...
-            </div>
-        );
+        return <div className="dashboard-loading">Loading Board...</div>;
     }
 
-    // Board Not Found
     if (!board) {
         return (
             <div className="dashboard-content">
                 <p className="dashboard-message">
                     {message || "Board not found"}
                 </p>
-
                 <button onClick={() => navigate("/dashboard")}>
                     Back to Dashboard
                 </button>
@@ -265,17 +254,11 @@ function Board() {
         );
     }
 
-    // Main Board UI
     return (
         <div className="board-page">
-
             <header className="board-header">
-
                 <div>
-                    <h1>
-                        {board.Name || board.name || "TaskBoard"}
-                    </h1>
-
+                    <h1>{board.Name || board.name || "TaskBoard"}</h1>
                     <p>
                         {board.Description ||
                             board.description ||
@@ -286,33 +269,47 @@ function Board() {
                 <button onClick={() => navigate("/dashboard")}>
                     Back to Dashboard
                 </button>
-
             </header>
 
             <main className="board-content">
-
                 <div className="board-toolbar">
-
                     <h2>My Tasks</h2>
 
-                    <button onClick={() => setShowForm(!showForm)}>
+                    <button
+                        onClick={() => {
+                            if (showForm) {
+                                resetForm();
+                            } else {
+                                setEditingTaskId(null);
+                                setFormData({
+                                    Title: "",
+                                    Description: "",
+                                    Priority: "Medium"
+                                });
+                                setShowForm(true);
+                            }
+                        }}
+                    >
                         {showForm ? "Close Form" : "+ Add Task"}
                     </button>
-
                 </div>
 
                 {message && (
-                    <p className="board-message">
-                        {message}
-                    </p>
+                    <p className="board-message">{message}</p>
                 )}
 
-                {/* Create Task Form */}
                 {showForm && (
                     <form
                         className="task-form"
-                        onSubmit={handleCreateTask}
+                        onSubmit={
+                            editingTaskId
+                                ? handleUpdateTask
+                                : handleCreateTask
+                        }
                     >
+                        <h3>
+                            {editingTaskId ? "Edit Task" : "Create New Task"}
+                        </h3>
 
                         <input
                             type="text"
@@ -336,42 +333,30 @@ function Board() {
                             value={formData.Priority}
                             onChange={handleChange}
                         >
-                            <option value="Low">
-                                Low Priority
-                            </option>
-
-                            <option value="Medium">
-                                Medium Priority
-                            </option>
-
-                            <option value="High">
-                                High Priority
-                            </option>
+                            <option value="Low">Low Priority</option>
+                            <option value="Medium">Medium Priority</option>
+                            <option value="High">High Priority</option>
                         </select>
 
                         <button type="submit">
-                            Save Task
+                            {editingTaskId ? "Update Task" : "Save Task"}
                         </button>
 
+                        <button type="button" onClick={resetForm}>
+                            Cancel
+                        </button>
                     </form>
                 )}
 
-                {/* Kanban Columns */}
                 <div className="kanban-columns">
-
                     {columns.map((column) => {
-
                         const columnTasks = tasks.filter((task) => {
-
                             const taskColumnId =
                                 task.ColumnId?._id ||
                                 task.ColumnId ||
                                 task.columnId;
 
-                            return (
-                                String(taskColumnId) ===
-                                String(column._id)
-                            );
+                            return String(taskColumnId) === String(column._id);
                         });
 
                         return (
@@ -379,98 +364,92 @@ function Board() {
                                 className="kanban-column"
                                 key={column._id}
                             >
-
                                 <div className="kanban-column-header">
-
-                                    <h3>
-                                        {column.Name || column.name}
-                                    </h3>
-
-                                    <span>
-                                        {columnTasks.length}
-                                    </span>
-
+                                    <h3>{column.Name || column.name}</h3>
+                                    <span>{columnTasks.length}</span>
                                 </div>
 
                                 {columnTasks.length > 0 ? (
+                                    columnTasks.map((task) => {
+                                        const priority =
+                                            task.Priority ||
+                                            task.priority ||
+                                            "Medium";
 
-                                    columnTasks.map((task) => (
-
-                                        <div
-                                            className="task-card"
-                                            key={task._id}
-                                        >
-
-                                            <h4>
-                                                {task.Title || task.title}
-                                            </h4>
-
-                                            <p>
-                                                {task.Description ||
-                                                    task.description ||
-                                                    "No description"}
-                                            </p>
-
-                                            <span
-                                                className={`priority ${
-                                                    (
-                                                        task.Priority ||
-                                                        task.priority ||
-                                                        "Medium"
-                                                    ).toLowerCase()
-                                                }`}
+                                        return (
+                                            <div
+                                                className="task-card"
+                                                key={task._id}
                                             >
-                                                {task.Priority ||
-                                                    task.priority ||
-                                                    "Medium"}
-                                            </span>
+                                                <h4>
+                                                    {task.Title || task.title}
+                                                </h4>
 
-                                            <label>
-                                                Move Task:
-                                            </label>
+                                                <p>
+                                                    {task.Description ||
+                                                        task.description ||
+                                                        "No description"}
+                                                </p>
 
-                                            <select
-                                                value={column._id}
-                                                onChange={(e) =>
-                                                    handleMoveTask(
-                                                        task._id,
-                                                        e.target.value
-                                                    )
-                                                }
-                                            >
+                                                <span
+                                                    className={`priority ${priority.toLowerCase()}`}
+                                                >
+                                                    {priority}
+                                                </span>
 
-                                                {columns.map((option) => (
-
-                                                    <option
-                                                        key={option._id}
-                                                        value={option._id}
+                                                <div className="task-actions">
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            handleEditClick(task)
+                                                        }
                                                     >
-                                                        {option.Name ||
-                                                            option.name}
-                                                    </option>
+                                                        Edit
+                                                    </button>
 
-                                                ))}
+                                                    <button
+                                                        type="button"
+                                                        onClick={() =>
+                                                            handleDeleteTask(task._id)
+                                                        }
+                                                    >
+                                                        Delete
+                                                    </button>
+                                                </div>
 
-                                            </select>
+                                                <label>Move Task:</label>
 
-                                        </div>
-
-                                    ))
-
+                                                <select
+                                                    value={column._id}
+                                                    onChange={(e) =>
+                                                        handleMoveTask(
+                                                            task._id,
+                                                            e.target.value
+                                                        )
+                                                    }
+                                                >
+                                                    {columns.map((option) => (
+                                                        <option
+                                                            key={option._id}
+                                                            value={option._id}
+                                                        >
+                                                            {option.Name ||
+                                                                option.name}
+                                                        </option>
+                                                    ))}
+                                                </select>
+                                            </div>
+                                        );
+                                    })
                                 ) : (
-
                                     <p className="empty-column">
                                         No tasks yet
                                     </p>
-
                                 )}
-
                             </section>
                         );
                     })}
-
                 </div>
-
             </main>
         </div>
     );

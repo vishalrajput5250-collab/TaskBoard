@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import api from "../services/api";
 
@@ -28,7 +28,7 @@ function Board() {
         }
     });
 
-    const loadBoardData = async () => {
+    const loadBoardData = useCallback(async () => {
         const response = await api.get(
             `/boards/details/${boardId}`,
             getConfig()
@@ -62,7 +62,7 @@ function Board() {
         setBoard(boardData);
         setColumns(columnData);
         setTasks(taskData);
-    };
+    }, [boardId]);
 
     useEffect(() => {
         const fetchBoard = async () => {
@@ -86,7 +86,7 @@ function Board() {
         };
 
         fetchBoard();
-    }, [boardId, navigate]);
+    }, [boardId, navigate, loadBoardData]);
 
     const refreshBoard = async () => {
         try {

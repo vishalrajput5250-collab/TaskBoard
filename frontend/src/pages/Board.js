@@ -22,11 +22,11 @@ function Board() {
         Priority: "Medium"
     });
 
-    const getConfig = () => ({
+    const getConfig = useCallback(() => ({
         headers: {
             Authorization: `Bearer ${localStorage.getItem("token")}`
         }
-    });
+    }), []);
 
     const loadBoardData = useCallback(async () => {
         const response = await api.get(
@@ -62,7 +62,7 @@ function Board() {
         setBoard(boardData);
         setColumns(columnData);
         setTasks(taskData);
-    }, [boardId]);
+    }, [boardId, getConfig]);
 
     useEffect(() => {
         const fetchBoard = async () => {

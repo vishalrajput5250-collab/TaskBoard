@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import api from "../services/api";
 
@@ -20,55 +20,77 @@ function Dashboard() {
     const [loading, setLoading] = useState(true);
     const [message, setMessage] = useState("");
 
-    const user = JSON.parse(
-        localStorage.getItem("user") || "null"
-    );
+    const user = JSON.parse(localStorage.getItem("user") || "null");
+
+    const getConfig = () => ({
+        headers: {
+            Authorization: `Bearer ${localStorage.getItem("token")}`
+        }
+    });
+
+    const fetchDashboard = useCallback(async () => {
+        try {
+            const [statsResponse, boardsResponse] = await Promise.all([
+                api.get("/dashboard/stats", getConfig()),
+                api.get("/boards", getConfig())
+            ]);
+
+            if (statsResponse.data.status === 1) {
+                setStats(statsResponse.data.data);
+            }
+
+            if (boardsResponse.data.status === 1) {
+                setBoards(boardsResponse.data.data || []);
+            }
+
+        } catch (error) {
+            setMessage(
+                error.response?.data?.message ||
+                "Unable to load dashboard"
+            );
+        } finally {
+            setLoading(false);
+        }
+
+    }, []);
 
     useEffect(() => {
-        const fetchDashboard = async () => {
-            const token = localStorage.getItem("token");
+    if (!localStorage.getItem("token")) {
+        navigate("/login");
+        return;
+    }
 
-            if (!token) {
-                navigate("/login");
-                return;
+    fetchDashboard();
+}, [navigate, fetchDashboard]);
+
+    const handleDeleteBoard = async (boardId) => {
+        const confirmDelete = window.confirm(
+            "Are you sure you want to delete this board? All tasks and comments will also be deleted."
+        );
+
+        if (!confirmDelete) return;
+
+        try {
+            const response = await api.delete(
+                `/boards/delete/${boardId}`,
+                getConfig()
+            );
+
+            if (response.data.status === 1) {
+                setMessage("Board deleted successfully!");
+                await fetchDashboard();
+            } else {
+                setMessage(response.data.message || "Board deletion failed");
             }
 
-            const config = {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            };
+        } catch (error) {
+            setMessage(
+                error.response?.data?.message ||
+                "Unable to delete board"
+            );
+        }
+    };
 
-            try {
-                const [statsResponse, boardsResponse] =
-                    await Promise.all([
-                        api.get("/dashboard/stats", config),
-                        api.get("/boards", config)
-                    ]);
-
-                if (statsResponse.data.status === 1) {
-                    setStats(statsResponse.data.data);
-                }
-
-                if (boardsResponse.data.status === 1) {
-                    setBoards(boardsResponse.data.data || []);
-                }
-
-            } catch (error) {
-                setMessage(
-                    error.response?.data?.message ||
-                    "Unable to load dashboard"
-                );
-
-                console.error("Dashboard Error:", error);
-
-            } finally {
-                setLoading(false);
-            }
-        };
-
-        fetchDashboard();
-    }, [navigate]);
 
     const handleLogout = () => {
         localStorage.removeItem("token");
@@ -93,10 +115,7 @@ function Dashboard() {
 
                 <div className="dashboard-user">
                     <span>{user?.Name || "User"}</span>
-
-                    <button onClick={handleLogout}>
-                        Logout
-                    </button>
+                    <button onClick={handleLogout}>Logout</button>
                 </div>
             </header>
 
@@ -108,25 +127,18 @@ function Dashboard() {
                 </div>
 
                 {message && (
-                    <p className="dashboard-message">
-                        {message}
-                    </p>
+                    <p className="dashboard-message">{message}</p>
                 )}
 
                 <div className="dashboard-actions">
-                    <button
-                        onClick={() => navigate("/create-board")}
-                    >
+                    <button onClick={() => navigate("/create-board")}>
                         + Create New Board
                     </button>
                 </div>
 
-                <h3 className="section-title">
-                    Dashboard Overview
-                </h3>
+                <h3 className="section-title">Dashboard Overview</h3>
 
                 <div className="stats-grid">
-
                     <div className="stat-card">
                         <h4>Total Boards</h4>
                         <h2>{stats.totalBoards}</h2>
@@ -161,7 +173,6 @@ function Dashboard() {
                         <h4>My Assigned Tasks</h4>
                         <h2>{stats.myAssignedTasks}</h2>
                     </div>
-
                 </div>
 
                 <h3 className="section-title boards-heading">
@@ -169,7 +180,6 @@ function Dashboard() {
                 </h3>
 
                 <div className="boards-grid">
-
                     {boards.length > 0 ? (
                         boards.map((board) => (
                             <div className="board-card" key={board._id}>
@@ -193,6 +203,20 @@ function Dashboard() {
                                     >
                                         Open Board
                                     </button>
+
+                                    {(
+                                        board.Owner?._id === user?._id ||
+                                        board.Owner === user?._id
+                                    ) && (
+                                            <button
+                                                className="delete-board-button"
+                                                onClick={() =>
+                                                    handleDeleteBoard(board._id)
+                                                }
+                                            >
+                                                Delete Board
+                                            </button>
+                                        )}
                                 </div>
 
                             </div>
@@ -203,7 +227,6 @@ function Dashboard() {
                             <p>Create your first board to get started.</p>
                         </div>
                     )}
-
                 </div>
 
             </main>

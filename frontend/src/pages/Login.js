@@ -33,6 +33,8 @@ function Login() {
             );
 
             if (response.data.status === 1) {
+                const user = response.data.data;
+
                 localStorage.setItem(
                     "token",
                     response.data.token
@@ -40,18 +42,33 @@ function Login() {
 
                 localStorage.setItem(
                     "user",
-                    JSON.stringify(response.data.data)
+                    JSON.stringify(user)
                 );
+
+                // Save user ID for Board owner detection
+                const userId =
+                    user?._id ||
+                    user?.id ||
+                    user?.userId ||
+                    user?.UserId;
+
+                if (userId) {
+                    localStorage.setItem(
+                        "userId",
+                        String(userId)
+                    );
+                }
 
                 setMessage("Login successful!");
 
-                // Dashboard will be connected in a later step
                 setTimeout(() => {
                     navigate("/dashboard");
                 }, 1000);
 
             } else {
-                setMessage(response.data.message);
+                setMessage(
+                    response.data.message || "Login failed"
+                );
             }
 
         } catch (error) {
